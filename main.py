@@ -2,6 +2,7 @@ import os, requests, threading, time
 import telebot
 
 bot = telebot.TeleBot(os.environ["BOT_TOKEN"])
+GROUP_ID = -1004472412247
 alerts = []  # list isinya dict per alert
 
 def harga_xau():
@@ -20,12 +21,19 @@ def harga_xau():
 def tag(user_id, nama):
     return f'<a href="tg://user?id={user_id}">{nama}</a>'
 
+def grup_ku(m):
+    return m.chat.id == GROUP_ID
+
 @bot.message_handler(commands=["start", "xau"])
 def cek_xau(m):
+    if not grup_ku(m):
+        return
     bot.reply_to(m, f"Harga XAU sekarang: ${harga_xau():,.2f}\n\n/alertabove 3027\n/alertbelow 3000\n/myalerts\n/hapusalert")
 
 @bot.message_handler(commands=["alertabove", "alertbelow"])
 def set_alert(m):
+    if not grup_ku(m):
+        return
     try:
         harga = float(m.text.split()[1])
     except:
@@ -45,6 +53,8 @@ def set_alert(m):
 
 @bot.message_handler(commands=["myalerts"])
 def my_alerts(m):
+    if not grup_ku(m):
+        return
     punyaku = [a for a in alerts if a["user_id"] == m.from_user.id]
     if not punyaku:
         bot.reply_to(m, "Lu belum punya alert. Set pake /alertabove atau /alertbelow ya.")
@@ -56,6 +66,8 @@ def my_alerts(m):
 
 @bot.message_handler(commands=["hapusalert"])
 def hapus_alert(m):
+    if not grup_ku(m):
+        return
     global alerts
     sebelum = len(alerts)
     alerts = [a for a in alerts if a["user_id"] != m.from_user.id]
