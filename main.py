@@ -2,52 +2,72 @@ import os, requests, threading, time
 import telebot
 
 bot = telebot.TeleBot(os.environ["BOT_TOKEN"])
-alert = {"above": None, "below": None, "sent_above": False, "sent_below": False}
-chat_id_alert = None
+alerts = []  # list isinya dict per alert
 
 def harga_xau():
     r = requests.get("https://api.gold-api.com/price/XAU", timeout=10)
     return float(r.json()["price"])
 
+def tag(user_id, nama):
+    return f'<a href="tg://user?id={user_id}">{nama}</a>'
+
 @bot.message_handler(commands=["start", "xau"])
 def cek_xau(m):
-    global chat_id_alert
-    chat_id_alert = m.chat.id
-    bot.reply_to(m, f"Harga XAU sekarang: ${harga_xau():,.2f}\n\n/alertabove 3027\n/alertbelow 3000")
+    bot.reply_to(m, f"Harga XAU sekarang: ${harga_xau():,.2f}\n\n/alertabove 3027\n/alertbelow 3000\n/myalerts\n/hapusalert")
 
-@bot.message_handler(commands=["alertabove"])
-def set_above(m):
-    global chat_id_alert
-    chat_id_alert = m.chat.id
+@bot.message_handler(commands=["alertabove", "alertbelow"])
+def set_alert(m):
     try:
-        alert["above"] = float(m.text.split()[1])
-        alert["sent_above"] = False
-        bot.reply_to(m, f"Siap, alert kalo XAU tembus ke atas ${alert['above']:,.2f}")
+        harga = float(m.text.split()[1])
     except:
-        bot.reply_to(m, "Formatnya: /alertabove 3027")
+        bot.reply_to(m, f"Formatnya: /{m.text.split()[0][1:]} 3027")
+        return
 
-@bot.message_handler(commands=["alertbelow"])
-def set_below(m):
-    global chat_id_alert
-    chat_id_alert = m.chat.id
-    try:
-        alert["below"] = float(m.text.split()[1])
-        alert["sent_below"] = False
-        bot.reply_to(m, f"Siap, alert kalo XAU turun ke bawah ${alert['below']:,.2f}")
-    except:
-        bot.reply_to(m, "Formatnya: /alertbelow 3000")
+    tipe = "above" if m.text.startswith("/alertabove") else "below"
+    alerts.append({
+        "chat_id": m.chat.id,
+        "user_id": m.from_user.id,
+        "nama": m.from_user.first_name or "Bro",
+        "tipe": tipe,
+        "harga": harga,
+    })
+    arah = "tembus ke atas" if tipe == "above" else "turun ke bawah"
+    bot.reply_to(m, f"Siap, gue tag lu kalo XAU {arah} ${harga:,.2f} 🔔")
+
+@bot.message_handler(commands=["myalerts"])
+def my_alerts(m):
+    punyaku = [a for a in alerts if a["user_id"] == m.from_user.id]
+    if not punyaku:
+        bot.reply_to(m, "Lu belum punya alert. Set pake /alertabove atau /alertbelow ya.")
+        return
+    teks = "Alert lu:\n" + "\n".join(
+        f"{'⬆️' if a['tipe'] == 'above' else '⬇️'} ${a['harga']:,.2f}" for a in punyaku
+    )
+    bot.reply_to(m, teks)
+
+@bot.message_handler(commands=["hapusalert"])
+def hapus_alert(m):
+    global alerts
+    sebelum = len(alerts)
+    alerts = [a for a in alerts if a["user_id"] != m.from_user.id]
+    bot.reply_to(m, f"Beres, {sebelum - len(alerts)} alert lu udah dihapus.")
 
 def pantau():
     while True:
         try:
-            if chat_id_alert:
+            if alerts:
                 h = harga_xau()
-                if alert["above"] and h >= alert["above"] and not alert["sent_above"]:
-                    bot.send_message(chat_id_alert, f"🚨 XAU TEMBUS KE ATAS!\nHarga: ${h:,.2f}")
-                    alert["sent_above"] = True
-                if alert["below"] and h <= alert["below"] and not alert["sent_below"]:
-                    bot.send_message(chat_id_alert, f"🚨 XAU TURUN KE BAWAH!\nHarga: ${h:,.2f}")
-                    alert["sent_below"] = True
+                for a in alerts[:]:  # copy list biar aman pas dihapus
+                    kena = (a["tipe"] == "above" and h >= a["harga"]) or \
+                           (a["tipe"] == "below" and h <= a["harga"])
+                    if kena:
+                        arah = "TEMBUS KE ATAS" if a["tipe"] == "above" else "TURUN KE BAWAH"
+                        bot.send_message(
+                            a["chat_id"],
+                            f"🚨 {tag(a['user_id'], a['nama'])} XAU {arah} ${a['harga']:,.2f}!\nHarga sekarang: ${h:,.2f}",
+                            parse_mode="HTML",
+                        )
+                        alerts.remove(a)  # udah kena, hapus biar ga spam
         except Exception as e:
             print("Error pantau:", e)
         time.sleep(60)
