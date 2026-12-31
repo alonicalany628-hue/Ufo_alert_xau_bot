@@ -5,8 +5,17 @@ bot = telebot.TeleBot(os.environ["BOT_TOKEN"])
 alerts = []  # list isinya dict per alert
 
 def harga_xau():
-    r = requests.get("https://api.gold-api.com/price/XAU", timeout=10)
-    return float(r.json()["price"])
+    try:
+        # feed broker MT5, pake bid biar sama kayak chart TradingView
+        r = requests.get("https://biquote.io/api/XAUUSD", timeout=5)
+        return float(r.json()["bid"])
+    except Exception as e:
+        print("biquote gagal, fallback Binance:", e)
+        r = requests.get(
+            "https://fapi.binance.com/fapi/v1/premiumIndex",
+            params={"symbol": "XAUUSDT"}, timeout=5,
+        )
+        return float(r.json()["indexPrice"])
 
 def tag(user_id, nama):
     return f'<a href="tg://user?id={user_id}">{nama}</a>'
@@ -70,7 +79,7 @@ def pantau():
                         alerts.remove(a)  # udah kena, hapus biar ga spam
         except Exception as e:
             print("Error pantau:", e)
-        time.sleep(60)
+        time.sleep(3)
 
 threading.Thread(target=pantau, daemon=True).start()
 print("Bot XAU jalan...")
